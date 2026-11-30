@@ -6,6 +6,15 @@ window.OAGrades = {
       const q = this.filter.trim().toLowerCase();
       if (!q) return this.rows;
       return this.rows.filter((r) => JSON.stringify(r).toLowerCase().includes(q));
+    },
+    officialCount() {
+      return this.rows.filter((r) => r.cert_kind === "official" && r.status === "active").length;
+    },
+    shadowCount() {
+      return this.rows.filter((r) => r.cert_kind === "shadow" && r.status === "active").length;
+    },
+    voidedCount() {
+      return this.rows.filter((r) => r.status === "voided" || r.cert_kind === "voided").length;
     }
   },
   watch: { refreshKey() { this.load(); } },
@@ -18,11 +27,15 @@ window.OAGrades = {
       finally { this.loading = false; }
     },
     rowClass(row) {
-      const s = row.status;
-      if (s === "sealed" || s === "locked" || s === "posted" || s === "released") return "row-ok";
-      if (s === "draft" || s === "open" || s === "running") return "row-warn";
-      if (s === "rejected" || s === "voided") return "row-bad";
+      if (row.status === "voided" || row.cert_kind === "voided") return "row-bad";
+      if (row.cert_kind === "shadow") return "row-warn";
+      if (row.cert_kind === "official" && row.status === "active") return "row-ok";
       return "";
+    },
+    kindLabel(row) {
+      if (row.cert_kind === "shadow") return "shadow · 影子草案";
+      if (row.cert_kind === "official") return "official · 正式证";
+      return row.cert_kind;
     }
   },
   template: `
@@ -33,22 +46,29 @@ window.OAGrades = {
     </div>
     <div class="msg err" v-if="err">{{ err }}</div>
     <p class="hint" v-if="loading">加载中…</p>
-    <div class="table-wrap" v-else>
-      <table class="data-table">
-        <thead><tr><th>code</th><th>sample_code</th><th>cert_kind</th><th>cu_grade</th><th>status</th></tr></thead>
-        <tbody>
-          <tr v-for="row in filtered" :key="row.id" :class="rowClass(row)">
-            <td>{{ row.code }}</td><td>{{ row.sample_code }}</td><td>{{ row.cert_kind }}</td><td>{{ row.cu_grade }}</td><td>{{ row.status }}</td>
-          </tr>
-        </tbody>
-      </table>
-      <p class="foot" v-if="!filtered.length">暂无记录。</p>
-      <p class="foot">共 {{ filtered.length }} 条 · 接口 /api/grades</p>
-    </div>
+    <template v-else>
+      <div class="grid-cards">
+        <div class="stat"><div class="k">正式证</div><div class="v">{{ officialCount }}</div></div>
+        <div class="stat"><div class="k">影子草案</div><div class="v">{{ shadowCount }}</div></div>
+        <div class="stat"><div class="k">已作废</div><div class="v">{{ voidedCount }}</div></div>
+      </div>
+      <div class="table-wrap">
+        <table class="data-table">
+          <thead><tr><th>code</th><th>sample_code</th><th>cert_kind</th><th>cu_grade</th><th>status</th></tr></thead>
+          <tbody>
+            <tr v-for="row in filtered" :key="row.id" :class="rowClass(row)">
+              <td>{{ row.code }}</td><td>{{ row.sample_code }}</td><td>{{ kindLabel(row) }}</td><td>{{ row.cu_grade }}</td><td>{{ row.status }}</td>
+            </tr>
+          </tbody>
+        </table>
+        <p class="foot" v-if="!filtered.length">暂无记录。</p>
+        <p class="foot">共 {{ filtered.length }} 条 · 接口 /api/grades</p>
+      </div>
+    </template>
     <section class="panel help">
-      <h3>业务提示</h3>
-      <p>矿批取样后须先封样冻结，才能出具正式品位证并回写交割吨位。</p>
-      <p>扣湿锁定后方可交割；交割回写后方可发运放行。</p>
+      <h3>当班说明册</h3>
+      <p>影子品位证不得在总览刷成已出证假绿：影子草案单列展示，永不计入正式证位。</p>
+      <p>证类分栏求值：正式、影子、作废各栏分算，求值口径留痕可追责。</p>
     </section>
   </div>`
 };

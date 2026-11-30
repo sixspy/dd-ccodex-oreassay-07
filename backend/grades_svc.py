@@ -99,10 +99,11 @@ def issue_grade_cert(body: GradeBody, user=Depends(require_roles("assayer", "adm
 
 @router.post("/shadow")
 def draft_shadow_grade(body: GradeBody, user=Depends(require_roles("assayer", "admin"))):
-    """影子草案：允许未封样录入，不计入正式交割口径。"""
+    """影子草案：允许未封样录入；永不计入总览正式位，正式证计数零增回滚。"""
     with connect() as conn:
         if conn.execute("SELECT id FROM grade_certs WHERE code=?", (body.code,)).fetchone():
             raise HTTPException(409, "证号重复")
+        before = count_official_certs(conn)
         cur = conn.execute(
             "INSERT INTO grade_certs(code,sample_id,assay_run_id,cert_kind,status,cu_grade,fe_grade,au_grade,"
             "issued_at,issued_by,note) VALUES(?,?,?,?,?,?,?,?,?,?,?)",
@@ -120,5 +121,11 @@ def draft_shadow_grade(body: GradeBody, user=Depends(require_roles("assayer", "a
                 body.note,
             ),
         )
+        cid = cur.lastrowid
+        if count_official_certs(conn) != before:
+            conn.rollback()
+            raise HTTPException(500, "影子证不得改写正式位")
+        audit(conn, user["username"], "grade.shadow", body.code, "影子草案落账，不计总览正式位")
+        record_change(conn, "grade_certs", cid, "cert_kind", "", "shadow", user["username"])
         conn.commit()
-        return get_grade(cur.lastrowid, user)
+        return get_grade(cid, user)
